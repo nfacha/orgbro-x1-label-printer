@@ -1,0 +1,95 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archive: x1print-windows-x64.zip
+          - os: ubuntu-24.04
+            archive: x1print-linux-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # The Python from setup-python may lack Bluetooth sockets on Linux, Ubuntu's own has them.
+      - name: Set up Python (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-venv python3-tk libpython3.12 binutils fontconfig fonts-liberation xvfb xauth
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/venv"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install
+        run: |
+          python -c "import socket; socket.AF_BLUETOOTH, socket.BTPROTO_RFCOMM"
+          python -m pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Test
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python -m unittest discover -s tests -v
+
+      - name: Build
+        run: python packaging/build.py
+
+      - name: Try the built program
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python packaging/check.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.archive }}
+          path: dist/${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the program version
+        run: grep -qxF "__version__ = \"${GITHUB_REF_NAME#v}\"" x1print/__init__.py
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd files
+          sha256sum x1print-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" x1print-* SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

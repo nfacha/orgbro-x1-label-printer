@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "x1print"
+description = "Print text, images and QR codes to an ORGBRO X1 label printer from Windows or Linux"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["pillow>=10.1", "numpy>=1.26", "zxing-cpp>=3.0"]
+dynamic = ["version"]
+
+[project.scripts]
+x1print = "x1print.__main__:main"
+
+[tool.setuptools]
+packages = ["x1print"]
+
+[tool.setuptools.dynamic]
+version = { attr = "x1print.__version__" }
