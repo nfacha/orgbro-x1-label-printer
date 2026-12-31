@@ -61,8 +61,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.archive }}
           path: dist/${{ matrix.archive }}
+          archive: false      # it is an archive already, do not zip it again
           if-no-files-found: error
 
   release:
@@ -84,12 +84,15 @@ jobs:
         with:
           path: files
           merge-multiple: true
+          skip-decompress: true
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd files
+          ls -l
+          test -f x1print-windows-x64.zip && test -f x1print-linux-x86_64.tar.gz
           sha256sum x1print-* > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" x1print-* SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
